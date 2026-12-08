@@ -1,5 +1,7 @@
 # BraTS: 3D brain tumor segmentation
 
+![Schematic of four MRI modalities entering a 3D U-Net](docs/cover.png)
+
 **Four MRI channels. Volumetric patches. A transparent evaluation story.**
 
 An educational PyTorch implementation of a 3D U-Net for tumor-region segmentation. The repository includes a four-channel data loader, model, Dice loss, checkpoint, evaluation script and saved visual examples.
