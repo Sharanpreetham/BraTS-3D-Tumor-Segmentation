@@ -1,51 +1,53 @@
-# 🧠 3D Multi-Modal Brain Tumor Segmentation (BraTS)
+# BraTS: 3D brain tumor segmentation
 
-![PyTorch](https://img.shields.io/badge/PyTorch-%23EE4C2C.svg?style=for-the-badge&logo=PyTorch&logoColor=white)
-![NumPy](https://img.shields.io/badge/numpy-%23013243.svg?style=for-the-badge&logo=numpy&logoColor=white)
-![Python](https://img.shields.io/badge/python-3670A0?style=for-the-badge&logo=python&logoColor=ffdd54)
+**Four MRI channels. Volumetric patches. A transparent evaluation story.**
 
-An end-to-end 3D Computer Vision pipeline that segments complex brain tumor sub-regions from multi-modal MRI scans. Engineered from scratch using PyTorch and trained on 42GB of clinical NIfTI data from the MICCAI BraTS 2020 dataset.
+An educational PyTorch implementation of a 3D U-Net for tumor-region segmentation. The repository includes a four-channel data loader, model, Dice loss, checkpoint, evaluation script and saved visual examples.
 
-## 🎯 Diagnostic Dashboard Outputs
-*(Visual spatial localization comparing the Raw MRI, AI Prediction, and Radiologist Ground Truth)*
+![Saved MRI, prediction and reference-mask comparison](assets/ai_prediction.png)
 
-**1. Complex Internal Morphology**
-<p align="center">
-  <img src="assets/ai_prediction.png" alt="Complex Tumor Prediction" width="800">
-</p>
+**[Explore the prediction gallery](docs/index.html)** · **[Inspect the model](model.py)** · **[Inspect evaluation](evaluate.py)**
 
-**2. Handling Large Solid Masses**
-<p align="center">
-  <img src="assets/large_mass.png" alt="Large Mass Prediction" width="800">
-</p>
+Download the repository and open `docs/index.html` for the browser gallery. It displays the existing saved figures; it does not run inference or upload MRI data.
 
-**3. High Specificity (No Hallucinations on Healthy Tissue)**
-<p align="center">
-  <img src="assets/true_negative.png" alt="True Negative Prediction" width="800">
-</p>
+## Result, with its scope
 
-## ⚙️ Architecture & Pipeline
-This project avoids standard 2D image processing in favor of true volumetric 3D spatial awareness, requiring rigorous memory management and custom data engineering.
+The historical project reports **approximately 0.716 whole-tumor Dice on sampled, tumor-containing patches from the training cohort**. This is an **in-sample result**, not held-out patient performance or a BraTS challenge score.
 
-* **The Model:** A custom 4-Channel 3D U-Net architecture.
-* **The Inputs:** 4 distinct MRI modalities stacked volumetrically `(FLAIR, T1, T1c, T2)`.
-* **The Outputs:** 4 tumor sub-classifications `(Background, Necrotic Core, Edema, Enhancing Tumor)`.
-* **Data Engineering:** Built a custom PyTorch `DataLoader` utilizing `nibabel` to dynamically slice 64x64x64 3D patches from raw whole-brain `.nii` files, applying per-channel statistical normalization on the fly.
-* **MLOps & Optimization:** Solved severe GPU memory bottlenecks by implementing multi-processing data loaders with memory pinning to prevent the CUDA cores from starving during cloud-compute runs.
+The supplied evaluation selects up to 20 patient folders, samples three 64³ patches per patient and excludes patches with fewer than 50 foreground voxels. It averages the binary foreground Dice of the retained patches. Tumor-aware patch sampling and exclusion of mostly empty patches affect the result; a patch average is not a full-volume patient average. The original unseeded run is not exactly reproducible from the reported number alone.
 
-## 📊 Performance & Infrastructure Trade-offs
-**Metric:** Achieved a **71.6% Whole-Tumor Dice Similarity Coefficient** across 20 volumetric evaluation samples.
+The current script accepts a seed, sorts patient discovery, and writes patient IDs, per-patch scores, skip counts and protocol settings to JSON. This improves traceability without changing the historical result into a valid holdout benchmark.
 
-**The MLOps Reality:** This model was engineered and trained using free-tier cloud instances (Kaggle/Colab T4 GPUs) subject to strict 12-hour session kill-switches. To ensure the 3D U-Net converged on 42GB of complex clinical data within the hardware time limits, an infrastructure trade-off was made: the model was trained by saturating the data loop without a strict 80/20 holdout split. 
+## Pipeline
 
-Consequently, the 71.6% Dice Score is an *in-sample* metric. While this introduces known data leakage, successfully navigating the cloud hardware constraints to push a 3D medical model to 100 epochs demonstrates a practical understanding of compute limitations, checkpoint recovery architectures, and volumetric tensor mathematics.
+```mermaid
+flowchart LR
+    A[T1 / T1ce / T2 / FLAIR] --> B[Per-modality normalization]
+    B --> C[64 x 64 x 64 patches]
+    C --> D[3D U-Net with skip connections]
+    D --> E[Four output channels]
+    E --> F[Binary foreground Dice on sampled patches]
+```
 
-## 🚀 Quick Start
-To run the diagnostic dashboard and test the weights:
+Input channels are ordered **T1, T1ce, T2, FLAIR**, matching `dataset.py`. The network has two downsampling stages, a bottleneck, transposed-convolution upsampling and skip connections.
 
-1. Clone the repository.
-2. Ensure you have the BraTS2020 dataset downloaded.
-3. Update the data paths in `evaluate.py`.
-4. Run the visualizer:
-```bash
-python evaluate.py
+## Run evaluation
+
+Use Python 3.12 and obtain the [BraTS 2020 dataset through its official access process](https://www.med.upenn.edu/cbica/brats2020/data.html). Patient data is not included.
+
+```shell
+python -m pip install -r requirements.txt
+python -m unittest -v
+python evaluate.py --data-root /path/to/MICCAI_BraTS2020_TrainingData --seed 42 --patients 20 --output evaluation.json
+```
+
+The default checkpoint is `brats_latest_4ch.pth`. A CPU is supported for evaluation; 3D inference is slower without a GPU. `--help` lists the options. A missing dataset produces a clear error.
+
+## What still needs work
+
+- A patient-disjoint train/validation/test protocol and full-volume evaluation are needed before claiming generalization.
+- `training.py` is the original one-patient plumbing test, not a reproducible 100-epoch training recipe. The checkpoint's full training provenance is not included.
+- BraTS source labels include 4, while the supplied four-channel loss compares class indices 0–3. The original data loader does not remap label 4. Resolve label mapping and checkpoint provenance before retraining or claiming tumor-subregion performance. Binary foreground Dice does not validate those class semantics.
+- Saved images are qualitative examples. They do not establish specificity or prove an absence of false positives.
+
+This is a research/learning project, not a clinical diagnostic system.

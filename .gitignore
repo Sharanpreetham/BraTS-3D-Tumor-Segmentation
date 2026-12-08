@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+*.nii
+*.nii.gz
+BraTS2020_TrainingData/
+evaluation.json
