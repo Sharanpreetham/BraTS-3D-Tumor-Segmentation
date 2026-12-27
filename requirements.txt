@@ -1,3 +1,5 @@
-torch
+torch>=2.4
 numpy
+scipy
 nibabel
+pytest

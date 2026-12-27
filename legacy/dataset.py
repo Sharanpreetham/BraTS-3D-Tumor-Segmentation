@@ -110,7 +110,7 @@ if __name__ == "__main__":
     print("Testing the 4-Channel 3D Patch Data Loader...")
     
     # Update this to the actual path on your laptop
-    path_to_data = r'C:\Users\preet\onedrive\desktop\proj@april\brats\BraTS20_Training_001'
+    path_to_data = 'BraTS20_Training_001'
     
     mock_patient_list = [path_to_data] 
     

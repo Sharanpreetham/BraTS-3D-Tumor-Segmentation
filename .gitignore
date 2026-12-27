@@ -5,3 +5,5 @@ __pycache__/
 *.nii.gz
 BraTS2020_TrainingData/
 evaluation.json
+cache/
+runs/

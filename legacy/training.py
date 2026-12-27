@@ -10,7 +10,7 @@ device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 print(f"Training on: {device}")
 
 # Point to your single patient folder for the local test
-train_folders = [r'C:\Users\preet\onedrive\desktop\proj@april\brats\BraTS20_Training_001']
+train_folders = ['BraTS20_Training_001']
 dataset = BraTSPatchDataset(train_folders)
 loader = DataLoader(dataset, batch_size=1, shuffle=True)
 

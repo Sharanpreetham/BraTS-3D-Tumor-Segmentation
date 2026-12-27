@@ -1,55 +1,56 @@
-# BraTS: 3D brain tumor segmentation
+# BraTS: 3D brain tumour segmentation
 
 ![Schematic of four MRI modalities entering a 3D U-Net](docs/cover.png)
 
-**Four MRI channels. Volumetric patches. A transparent evaluation story.**
+A PyTorch 3D U-Net that segments brain tumours from four MRI sequences. It trains, selects and tests on separate patients, and scores whole volumes with the standard BraTS regions.
 
-An educational PyTorch implementation of a 3D U-Net for tumor-region segmentation. The repository includes a four-channel data loader, model, Dice loss, checkpoint, evaluation script and saved visual examples.
+> **Status:** the pipeline is complete and tested on synthetic scans. The full training run on BraTS 2020 has not been done yet, so there is no held-out score here. The earlier 0.716 Dice came from training patches and is explained in [legacy](legacy/README.md).
 
-![Saved MRI, prediction and reference-mask comparison](assets/ai_prediction.png)
+## Protocol
 
-**[Explore the prediction gallery](docs/index.html)** · **[Inspect the model](model.py)** · **[Inspect evaluation](evaluate.py)**
+| Step | Choice | Why |
+| --- | --- | --- |
+| Split | 70/15/15 by patient, stratified by tumour grade, fixed seed | Splitting patches would put the same patient on both sides |
+| Labels | {0, 1, 2, 4} mapped to {0, 1, 2, 3} | Without this the loss never sees enhancing tumour |
+| Normalisation | Z-score per scan and per sequence, inside the brain | Uses no statistics from other patients |
+| Selection | Best mean validation Dice over WT, TC and ET | Test patients are never opened during training |
+| Inference | Overlapping windows over the full volume, Gaussian blending | Empty tissue counts, so false positives cost score |
+| Metrics | Dice and HD95 for whole tumour, tumour core and enhancing tumour | Matches how BraTS results are reported |
+| Uncertainty | 95% bootstrap interval over patients | Patches from one patient are not independent |
 
-Download the repository and open `docs/index.html` for the browser gallery. It displays the existing saved figures; it does not run inference or upload MRI data.
+If a region is empty in both masks, Dice is 1 and HD95 is 0. If only one is empty, Dice is 0 and HD95 is 373.13 mm, the BraTS penalty.
 
-## Result, with its scope
+## Model
 
-The historical project reports **approximately 0.716 whole-tumor Dice on sampled, tumor-containing patches from the training cohort**. This is an **in-sample result**, not held-out patient performance or a BraTS challenge score.
-
-The supplied evaluation selects up to 20 patient folders, samples three 64³ patches per patient and excludes patches with fewer than 50 foreground voxels. It averages the binary foreground Dice of the retained patches. Tumor-aware patch sampling and exclusion of mostly empty patches affect the result; a patch average is not a full-volume patient average. The original unseeded run is not exactly reproducible from the reported number alone.
-
-The current script accepts a seed, sorts patient discovery, and writes patient IDs, per-patch scores, skip counts and protocol settings to JSON. This improves traceability without changing the historical result into a valid holdout benchmark.
-
-## Pipeline
+A four-level U-Net (32, 64, 128, 256 channels) with instance normalisation, trained on 96³ patches in mixed precision. The loss is cross-entropy plus soft Dice over the three tumour classes. For an input of shape `(B, 4, 96, 96, 96)`, the bottleneck is `(B, 256, 12, 12, 12)` and the output is `(B, 4, 96, 96, 96)` logits.
 
 ```mermaid
 flowchart LR
-    A[T1 / T1ce / T2 / FLAIR] --> B[Per-modality normalization]
-    B --> C[64 x 64 x 64 patches]
-    C --> D[3D U-Net with skip connections]
-    D --> E[Four output channels]
-    E --> F[Binary foreground Dice on sampled patches]
+    A[T1 / T1ce / T2 / FLAIR] --> B[Crop to brain and z-score]
+    B --> C[Patient split]
+    C -->|train| D[96³ patches, 3D U-Net]
+    C -->|validation| E[Full volumes, choose checkpoint]
+    D --> E
+    C -->|test, once| F[Full volumes, Dice and HD95]
+    E --> F
 ```
 
-Input channels are ordered **T1, T1ce, T2, FLAIR**, matching `dataset.py`. The network has two downsampling stages, a bottleneck, transposed-convolution upsampling and skip connections.
+## Run it
 
-## Run evaluation
-
-Use Python 3.12 and obtain the [BraTS 2020 dataset through its official access process](https://www.med.upenn.edu/cbica/brats2020/data.html). Patient data is not included.
+On Kaggle, import [`kaggle.ipynb`](kaggle.ipynb), attach a BraTS 2020 training dataset and choose a T4 GPU. Locally:
 
 ```shell
 python -m pip install -r requirements.txt
-python -m unittest -v
-python evaluate.py --data-root /path/to/MICCAI_BraTS2020_TrainingData --seed 42 --patients 20 --output evaluation.json
+python -m pytest -q
+python train.py --data-root /path/to/MICCAI_BraTS2020_TrainingData
+python evaluate.py --data-root /path/to/MICCAI_BraTS2020_TrainingData
 ```
 
-The default checkpoint is `brats_latest_4ch.pth`. A CPU is supported for evaluation; 3D inference is slower without a GPU. `--help` lists the options. A missing dataset produces a clear error.
+`train.py` stops cleanly before a session limit and continues when you run it again. `evaluate.py` writes per-patient scores to `runs/unet/test_results.json`. Get the data through the [official BraTS 2020 page](https://www.med.upenn.edu/cbica/brats2020/data.html). It is not included.
 
-## What still needs work
+## Limits
 
-- A patient-disjoint train/validation/test protocol and full-volume evaluation are needed before claiming generalization.
-- `training.py` is the original one-patient plumbing test, not a reproducible 100-epoch training recipe. The checkpoint's full training provenance is not included.
-- BraTS source labels include 4, while the supplied four-channel loss compares class indices 0–3. The original data loader does not remap label 4. Resolve label mapping and checkpoint provenance before retraining or claiming tumor-subregion performance. Binary foreground Dice does not validate those class semantics.
-- Saved images are qualitative examples. They do not establish specificity or prove an absence of false positives.
-
-This is a research/learning project, not a clinical diagnostic system.
+- The test patients come from the same cohort as the training patients. This does not measure performance on scans from another hospital.
+- One split and one seed. The interval covers which patients were drawn for the test, not variation between training runs.
+- This is not an official BraTS challenge submission, so scores are not directly comparable with the leaderboard.
+- Research and learning project, not a clinical tool.
