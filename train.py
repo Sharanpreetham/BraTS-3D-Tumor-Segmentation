@@ -46,6 +46,8 @@ def main():
     parser.add_argument("--validate-every", type=int, default=5)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--max-hours", type=float, default=11, help="stop cleanly before a session limit")
+    parser.add_argument("--augment", action="store_true", help="also vary contrast, brightness and noise")
+    parser.add_argument("--prepare-only", action="store_true", help="write the split and the cache, then stop")
     parser.add_argument("--limit", type=int, help="use only this many patients, for a quick check")
     args = parser.parse_args()
     if args.patch % 8:
@@ -66,7 +68,13 @@ def main():
         split_file.write_text(json.dumps(split, indent=1))
     print({key: len(value) for key, value in split.items()}, "patients on", device)
     # Test patients are deliberately not cached here.
-    cache_cases({name: cases[name] for name in split["train"] + split["val"]}, args.cache)
+    cache_cases({name: cases[name] for name in split["train"] + split["val"]}, args.cache, args.workers)
+    if args.prepare_only:
+        print(f"Cache ready after {time.time() - started:.0f}s")
+        return
+
+    settings = {key: str(value) if isinstance(value, Path) else value for key, value in vars(args).items()}
+    (args.run / "config.json").write_text(json.dumps(settings, indent=1))
 
     model = UNet3D(widths=tuple(args.width * 2 ** level for level in range(4))).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
@@ -85,8 +93,9 @@ def main():
         torch.manual_seed(args.seed + epoch)  # Otherwise a resumed run repeats its first patches.
         print("Resumed after epoch", epoch)
 
-    loader = DataLoader(PatchDataset(args.cache, split["train"], args.patch), batch_size=args.batch, shuffle=True,
-                        drop_last=True, num_workers=args.workers, pin_memory=device.type == "cuda")
+    loader = DataLoader(PatchDataset(args.cache, split["train"], args.patch, augment=args.augment),
+                        batch_size=args.batch, shuffle=True, drop_last=True, num_workers=args.workers,
+                        pin_memory=device.type == "cuda")
     slowest = 0.0
     while epoch < args.epochs and time.time() - started + slowest < args.max_hours * 3600:
         tick = time.time()
@@ -107,8 +116,11 @@ def main():
         schedule.step()
         epoch += 1
         entry = {"epoch": epoch, "loss": total.item() / len(loader)}
+        entry["train_seconds"] = time.time() - tick
         if epoch % args.validate_every == 0 or epoch == args.epochs:
+            tock = time.time()
             entry.update(validate(model, args.cache, split["val"], args.patch, device))
+            entry["val_seconds"] = time.time() - tock
             mean = sum(entry[f"dice_{region}"] for region in ("WT", "TC", "ET")) / 3
             if mean > best:
                 best = mean

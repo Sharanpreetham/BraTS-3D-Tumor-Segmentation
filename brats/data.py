@@ -1,7 +1,10 @@
 """Find BraTS 2020 cases, preprocess them once, and sample training patches."""
 
 import csv
+import os
 import random
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 
 import nibabel as nib
@@ -62,14 +65,28 @@ def load_case(folder: Path) -> tuple[np.ndarray, np.ndarray]:
     return image[(slice(None), *box)], mask[box]
 
 
-def cache_cases(cases: dict[str, Path], cache: Path) -> None:
+def cache_case(name: str, folder: Path, cache: Path) -> None:
+    image, mask = load_case(folder)
+    # The mask is written last, so it marks a finished case. Write then rename, so a
+    # second training process that shares the cache never reads half a file.
+    for kind, array in (("img", image.astype(np.float16)), ("seg", mask)):
+        temporary = cache / f"{name}_{kind}.{os.getpid()}.tmp"
+        with temporary.open("wb") as handle:
+            np.save(handle, array)
+        temporary.replace(cache / f"{name}_{kind}.npy")
+
+
+def cache_cases(cases: dict[str, Path], cache: Path, workers: int = 0) -> None:
     cache.mkdir(parents=True, exist_ok=True)
-    for name, folder in cases.items():
-        if (cache / f"{name}_seg.npy").exists():
-            continue
-        image, mask = load_case(folder)
-        np.save(cache / f"{name}_img.npy", image.astype(np.float16))
-        np.save(cache / f"{name}_seg.npy", mask)  # Written last, so it marks a finished case.
+    missing = [(name, folder) for name, folder in cases.items() if not (cache / f"{name}_seg.npy").exists()]
+    if workers < 2 or len(missing) < 2:
+        for name, folder in missing:
+            cache_case(name, folder, cache)
+        return
+    # Spawn: torch is already running threads here, and forking them can deadlock.
+    with ProcessPoolExecutor(workers, mp_context=get_context("spawn")) as pool:
+        for job in [pool.submit(cache_case, name, folder, cache) for name, folder in missing]:
+            job.result()  # Raises here if a scan could not be read.
 
 
 def load_cached(cache: Path, name: str, mmap: bool = False):
@@ -105,11 +122,30 @@ def read_grades(root: Path) -> dict[str, str]:
         return {row["BraTS_2020_subject_ID"]: row["Grade"] for row in csv.DictReader(handle)}
 
 
+def augment_intensity(image: np.ndarray, uniform) -> np.ndarray:
+    """Vary contrast, brightness and noise separately for each sequence, inside the brain.
+
+    MRI intensities have no fixed unit, and scanners differ. Background stays exactly 0, as
+    it is at test time. `uniform(low, high)` returns one random number.
+    """
+    result = image.copy()
+    for channel in result:
+        brain = channel != 0
+        if uniform(0, 1) < .5:
+            channel[brain] = channel[brain] * uniform(.75, 1.25) + uniform(-.2, .2)
+        if uniform(0, 1) < .15:
+            noise = torch.randn(int(brain.sum())).numpy()
+            channel[brain] += noise * uniform(0, .15)
+    return result
+
+
 class PatchDataset(Dataset):
     """Random crops: two thirds centred on a tumour voxel, one third anywhere, with flips."""
 
-    def __init__(self, cache: Path, names: list[str], patch: int, per_patient: int = 2):
+    def __init__(self, cache: Path, names: list[str], patch: int, per_patient: int = 2,
+                 augment: bool = False):
         self.cache, self.names, self.patch, self.per_patient = cache, names, patch, per_patient
+        self.augment = augment
 
     def __len__(self):
         return len(self.names) * self.per_patient
@@ -136,4 +172,6 @@ class PatchDataset(Dataset):
         for axis in range(3):
             if rand(2):
                 image, mask = np.flip(image, axis + 1), np.flip(mask, axis)
+        if self.augment:
+            image = augment_intensity(image, lambda low, high: low + (high - low) * float(torch.rand(1)))
         return torch.from_numpy(image.copy()), torch.from_numpy(mask.copy())

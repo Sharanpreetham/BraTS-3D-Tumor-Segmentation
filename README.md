@@ -13,6 +13,7 @@ A PyTorch 3D U-Net that segments brain tumours from four MRI sequences. It train
 | Split | 70/15/15 by patient, stratified by tumour grade, fixed seed | Splitting patches would put the same patient on both sides |
 | Labels | {0, 1, 2, 4} mapped to {0, 1, 2, 3} | Without this the loss never sees enhancing tumour |
 | Normalisation | Z-score per scan and per sequence, inside the brain | Uses no statistics from other patients |
+| Recipes | `baseline`: 96³ patches, flips. `large`: 128³ patches, flips and intensity changes | Two candidates on one split; validation patients decide between them |
 | Selection | Best mean validation Dice over WT, TC and ET | Test patients are never opened during training |
 | Inference | Overlapping windows over the full volume, Gaussian blending | Empty tissue counts, so false positives cost score |
 | Metrics | Dice and HD95 for whole tumour, tumour core and enhancing tumour | Matches how BraTS results are reported |
@@ -22,13 +23,13 @@ If a region is empty in both masks, Dice is 1 and HD95 is 0. If only one is empt
 
 ## Model
 
-A four-level U-Net (32, 64, 128, 256 channels) with instance normalisation, trained on 96³ patches in mixed precision. The loss is cross-entropy plus soft Dice over the three tumour classes. For an input of shape `(B, 4, 96, 96, 96)`, the bottleneck is `(B, 256, 12, 12, 12)` and the output is `(B, 4, 96, 96, 96)` logits.
+A four-level U-Net (32, 64, 128, 256 channels) with instance normalisation, trained on 96³ or 128³ patches in mixed precision. The loss is cross-entropy plus soft Dice over the three tumour classes. For an input of shape `(B, 4, 96, 96, 96)`, the bottleneck is `(B, 256, 12, 12, 12)` and the output is `(B, 4, 96, 96, 96)` logits.
 
 ```mermaid
 flowchart LR
     A[T1 / T1ce / T2 / FLAIR] --> B[Crop to brain and z-score]
     B --> C[Patient split]
-    C -->|train| D[96³ patches, 3D U-Net]
+    C -->|train| D[Patches, 3D U-Net]
     C -->|validation| E[Full volumes, choose checkpoint]
     D --> E
     C -->|test, once| F[Full volumes, Dice and HD95]
@@ -37,7 +38,7 @@ flowchart LR
 
 ## Run it
 
-On Kaggle, import [`kaggle.ipynb`](kaggle.ipynb), attach a BraTS 2020 training dataset and choose a T4 GPU. Locally:
+On Kaggle, import [`kaggle.ipynb`](kaggle.ipynb), attach a BraTS 2020 training dataset and choose GPU T4 x2. It trains both recipes at once, one per GPU, and scores the test patients only after you choose a recipe. Locally:
 
 ```shell
 python -m pip install -r requirements.txt

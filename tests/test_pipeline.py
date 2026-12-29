@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 import torch
 
-from brats.data import PatchDataset, cache_cases, find_cases, load_case, remap_labels, split_patients
+from brats.data import PatchDataset, augment_intensity, cache_cases, find_cases, load_case, remap_labels, split_patients
 from brats.evaluation import MISSED_HD95, dice, hd95, predict_volume, score
 from brats.model import DiceCELoss, UNet3D
 
@@ -72,6 +72,28 @@ def test_patches_keep_image_and_mask_aligned(tmp_path):
             assert image[3][mask == 3].min() > image[3][mask == 0].max()
 
 
+def test_intensity_augmentation_leaves_background_and_source_alone():
+    torch.manual_seed(0)
+    image = np.random.default_rng(0).normal(size=(4, 8, 8, 8)).astype(np.float32)
+    image[:, :2] = 0
+    before = image.copy()
+    # 0.1 is below both probabilities, so every change is applied.
+    result = augment_intensity(image, lambda low, high: low + .1 * (high - low))
+    assert (image == before).all() and (result[:, :2] == 0).all()
+    assert result.dtype == np.float32 and (result[:, 2:] != before[:, 2:]).mean() > .99
+
+
+def test_parallel_cache_equals_serial_cache(tmp_path):
+    for number in range(3):
+        write_case(tmp_path / "raw", number)
+    cases = find_cases(tmp_path / "raw")
+    cache_cases(cases, tmp_path / "serial")
+    cache_cases(cases, tmp_path / "parallel", workers=2)
+    files = sorted(path.name for path in (tmp_path / "serial").iterdir())
+    assert files == sorted(path.name for path in (tmp_path / "parallel").iterdir()) and len(files) == 6
+    assert all((tmp_path / "serial" / f).read_bytes() == (tmp_path / "parallel" / f).read_bytes() for f in files)
+
+
 def test_metrics_on_known_shapes():
     cube = np.zeros((20, 20, 20), bool)
     cube[5:10, 5:10, 5:10] = True
@@ -109,7 +131,9 @@ def test_train_resume_and_evaluate(tmp_path):
     common = ["--data-root", str(tmp_path / "raw"), "--run", str(run)]
     train = [sys.executable, "train.py", *common, "--cache", str(tmp_path / "cache"), "--patch", "32", "--width", "4",
              "--workers", "0", "--lr", "0.01", "--validate-every", "5"]
-    subprocess.run([*train, "--epochs", "5"], cwd=ROOT, check=True)
+    subprocess.run([*train, "--prepare-only"], cwd=ROOT, check=True)
+    assert not (run / "last.pt").exists() and len(list((tmp_path / "cache").glob("*_seg.npy"))) == 12
+    subprocess.run([*train, "--epochs", "5", "--augment"], cwd=ROOT, check=True)
     subprocess.run([*train, "--epochs", "15"], cwd=ROOT, check=True)
     split = json.loads((run / "split.json").read_text())
     # Training must not have touched a test patient.
