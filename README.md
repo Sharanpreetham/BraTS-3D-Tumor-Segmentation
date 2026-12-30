@@ -54,3 +54,7 @@ python evaluate.py --data-root /path/to/MICCAI_BraTS2020_TrainingData
 - One split and one seed. The interval covers which patients were drawn for the test, not variation between training runs.
 - This is not an official BraTS challenge submission, so scores are not directly comparable with the leaderboard.
 - Research and learning project, not a clinical tool.
+
+## License
+
+The code is under the [MIT license](LICENSE). That does not cover the BraTS data, which keeps its own terms.
