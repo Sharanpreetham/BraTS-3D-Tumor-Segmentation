@@ -14,15 +14,15 @@ train_folders = ['BraTS20_Training_001']
 dataset = BraTSPatchDataset(train_folders)
 loader = DataLoader(dataset, batch_size=1, shuffle=True)
 
-# THE FIX: Tell the model to expect 4 input channels (T1, T1ce, T2, FLAIR)
-# and output 4 class channels (Background, Necrotic, Edema, Enhancing)
+# The model takes 4 input channels (T1, T1ce, T2, FLAIR)
+# and outputs 4 class channels (Background, Necrotic, Edema, Enhancing)
 model = UNet3D(in_channels=4, out_channels=4).to(device)
 
 optimizer = optim.Adam(model.parameters(), lr=1e-4)
 criterion = DiceLoss() 
 
 # 2. THE LOOP
-print("Starting Multi-Modal 4-Channel plumbing test...")
+print("Starting Multi-Modal 4-Channel smoke test...")
 model.train()
 
 for epoch in range(1): # Just 1 epoch for the test
@@ -40,4 +40,4 @@ for epoch in range(1): # Just 1 epoch for the test
         
         print(f"Batch {i} complete. Loss: {loss.item():.4f}")
 
-print("Training plumbing is functional! Ready for the cloud.")
+print("Smoke test finished.")

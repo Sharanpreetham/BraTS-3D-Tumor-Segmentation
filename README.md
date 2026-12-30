@@ -46,7 +46,7 @@ python train.py --data-root /path/to/MICCAI_BraTS2020_TrainingData
 python evaluate.py --data-root /path/to/MICCAI_BraTS2020_TrainingData
 ```
 
-`train.py` stops cleanly before a session limit and continues when you run it again. `evaluate.py` writes per-patient scores to `runs/unet/test_results.json`. Get the data through the [official BraTS 2020 page](https://www.med.upenn.edu/cbica/brats2020/data.html). It is not included.
+`train.py` stops cleanly before a session limit and continues when you run it again. `evaluate.py` writes per-patient scores to `runs/unet/test_results.json`. Get the data through the [official BraTS 2020 page](https://www.med.upenn.edu/cbica/brats2020/data.html). It is not included, and it has its own terms: register there, accept them and cite the papers they list. Those terms also cover anything you derive from the scans.
 
 ## Limits
 

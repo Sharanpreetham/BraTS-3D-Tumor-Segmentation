@@ -29,7 +29,7 @@ class BraTSPatchDataset(Dataset):
 
         px, py, pz = self.patch_size
 
-        # 2. LOAD ALL 4 MODALITIES (The Multi-Modal Upgrade)
+        # 2. Load all four modalities
         modalities = ['t1', 't1ce', 't2', 'flair']
         patch_channels = []
 
@@ -57,13 +57,13 @@ class BraTSPatchDataset(Dataset):
             seg_path += '.gz'
         mask_data = nib.load(seg_path).get_fdata()
 
-        # 3. THE RIGGED LOTTERY (Forced Sampling)
+        # 3. Choose the patch centre, oversampling tumour
         x_dim, y_dim, z_dim = mask_data.shape
         tumor_coords = np.where(mask_data > 0)
 
-        # FLIP THE COIN: 50% chance for a guaranteed tumor, 50% chance for random background
+        # Half the patches are centred on tumour, half are placed anywhere
         if random.random() > 0.5 and len(tumor_coords[0]) > 0:
-            # Heat-seeking missile: Pick a random pixel INSIDE the tumor
+            # Pick a random voxel inside the tumor
             rand_idx = random.randint(0, len(tumor_coords[0]) - 1)
             center_x = tumor_coords[0][rand_idx]
             center_y = tumor_coords[1][rand_idx]
@@ -74,12 +74,12 @@ class BraTSPatchDataset(Dataset):
             start_y = center_y - (py // 2)
             start_z = center_z - (pz // 2)
         else:
-            # Blind dart: Pick a random start coordinate anywhere
+            # Pick a random start coordinate
             start_x = random.randint(0, x_dim - px)
             start_y = random.randint(0, y_dim - py)
             start_z = random.randint(0, z_dim - pz)
 
-        # SAFETY BOUNDARIES (Prevent the heat-seeking missile from slicing outside the brain)
+        # Keep the patch inside the volume
         start_x = max(0, min(start_x, x_dim - px))
         start_y = max(0, min(start_y, y_dim - py))
         start_z = max(0, min(start_z, z_dim - pz))
@@ -122,5 +122,5 @@ if __name__ == "__main__":
         print(f"Success! Model Target Shape (Mask): {seg_batch.shape}")
         
         if img_batch.shape[1] == 4:
-            print("✅ Tensor depth is 4. Ready for Multi-Modal training!")
+            print("Tensor has 4 channels.")
         break

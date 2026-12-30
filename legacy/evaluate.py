@@ -43,15 +43,15 @@ if __name__ == '__main__':
     torch.manual_seed(args.seed)
     torch.use_deterministic_algorithms(True, warn_only=True)
     print('Evaluating sampled tumor-containing patches. This does not establish held-out performance.')
-    # 1. LOAD THE 100-EPOCH BRAIN
+    # 1. Load the checkpoint
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     model = UNet3D(in_channels=4, out_channels=4).to(device)
 
     if not os.path.exists(WEIGHTS_PATH):
-        raise FileNotFoundError(f"❌ ERROR: Could not find weights at {WEIGHTS_PATH}. Please ensure the .pth file is in the root directory.")
+        raise FileNotFoundError(f"Could not find weights at {WEIGHTS_PATH}. Please ensure the .pth file is in the root directory.")
 
     if not os.path.exists(DATASET_ROOT):
-        raise FileNotFoundError(f"❌ ERROR: Could not find dataset at {DATASET_ROOT}. Please update the DATASET_ROOT variable.")
+        raise FileNotFoundError(f"Could not find dataset at {DATASET_ROOT}. Please update the DATASET_ROOT variable.")
 
     checkpoint = torch.load(WEIGHTS_PATH, map_location=device, weights_only=True)
     model.load_state_dict(checkpoint['model_state_dict'])
@@ -65,7 +65,7 @@ if __name__ == '__main__':
     if not clean_patients:
         parser.error('No BraTS20_Training patient folders with segmentation labels were found')
     test_subjects = random.sample(clean_patients, min(args.patients, len(clean_patients)))
-    print(f"📊 Running evaluation on {len(test_subjects)} random patients...\n")
+    print(f"Running evaluation on {len(test_subjects)} random patients...\n")
 
     # 3. USE THE OFFICIAL DATALOADER
     dataset = BraTSPatchDataset(test_subjects, patch_size=(64, 64, 64), patches_per_patient=3)

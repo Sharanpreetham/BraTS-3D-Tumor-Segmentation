@@ -1,5 +1,5 @@
-torch>=2.4
-numpy
-scipy
-nibabel
-pytest
+torch==2.16.0
+numpy==2.5.5
+scipy==1.18.1
+nibabel==5.5.0
+pytest==9.2.0
