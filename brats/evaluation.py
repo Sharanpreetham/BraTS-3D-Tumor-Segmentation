@@ -33,6 +33,15 @@ def hd95(prediction: np.ndarray, truth: np.ndarray) -> float:
     return float(max(np.percentile(first, 95), np.percentile(second, 95)))
 
 
+def remove_small_enhancing(prediction: np.ndarray, cutoff: int) -> np.ndarray:
+    """Relabel enhancing tumour as necrotic core when the whole scan has fewer than `cutoff` voxels.
+
+    Both classes belong to TC and WT, so only the ET score can change.
+    """
+    enhancing = prediction == 3
+    return np.where(enhancing, 1, prediction).astype(prediction.dtype) if enhancing.sum() < cutoff else prediction
+
+
 def score(prediction: np.ndarray, truth: np.ndarray, distances: bool = True) -> dict[str, float]:
     result = {}
     for region, classes in REGIONS.items():

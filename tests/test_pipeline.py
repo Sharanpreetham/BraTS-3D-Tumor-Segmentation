@@ -11,8 +11,9 @@ import pytest
 import torch
 
 from brats.data import PatchDataset, augment_intensity, cache_cases, find_cases, load_case, remap_labels, split_patients
-from brats.evaluation import MISSED_HD95, dice, hd95, predict_volume, score
+from brats.evaluation import MISSED_HD95, dice, hd95, predict_volume, remove_small_enhancing, score
 from brats.model import DiceCELoss, UNet3D
+from tune_cleanup import CUTOFFS, choose, cleaned_dice
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -107,6 +108,32 @@ def test_metrics_on_known_shapes():
     assert score(np.where(cube, 2, 0), np.where(cube, 3, 0), False) == {"dice_WT": 1, "dice_TC": 0, "dice_ET": 0}
 
 
+def test_cleanup_counts_match_real_masks():
+    # tune_cleanup.py works from voxel counts. It must agree with editing and rescoring the masks.
+    rng = np.random.default_rng(0)
+    for enhancing in (0, 30, 150):
+        truth, prediction = rng.integers(0, 3, (2, 12, 12, 12)).astype(np.uint8)
+        truth.flat[:enhancing] = 3
+        prediction.flat[10:70] = 3
+        raw = score(prediction, truth, False)
+        row = {**raw, "et_predicted": int((prediction == 3).sum()), "et_true": int((truth == 3).sum())}
+        for cutoff in CUTOFFS:
+            after = score(remove_small_enhancing(prediction, cutoff), truth, False)
+            assert after == {**raw, "dice_ET": cleaned_dice(row, cutoff)}
+
+
+def test_cleanup_is_kept_only_when_it_generalises():
+    real = [{"et_predicted": 5000, "et_true": 5000, "dice_ET": .8}] * 20
+    stray = {"et_predicted": 40, "et_true": 0, "dice_ET": 0.}
+    small = {"et_predicted": 40, "et_true": 60, "dice_ET": .7}
+    kept = choose(real + [stray] * 3)
+    assert kept["adopted"] and kept["cutoff"] == 50 and kept["dice_ET_leave_one_out"] > kept["dice_ET_before"]
+    # One patient alone cannot justify a cutoff: the others would not have picked it.
+    alone = choose(real + [stray])
+    assert alone["best_cutoff"] == 50 and not alone["adopted"] and alone["cutoff"] == 0
+    assert choose(real + [small] * 3)["cutoff"] == 0
+
+
 def test_sliding_window_matches_voxelwise_model():
     class Threshold(torch.nn.Module):
         def forward(self, x):
@@ -139,7 +166,12 @@ def test_train_resume_and_evaluate(tmp_path):
     # Training must not have touched a test patient.
     assert not any((tmp_path / "cache" / f"{name}_seg.npy").exists() for name in split["test"])
     assert [entry["epoch"] for entry in json.loads((run / "history.json").read_text())] == list(range(1, 16))
-    subprocess.run([sys.executable, "evaluate.py", *common], cwd=ROOT, check=True)
+    evaluate = [sys.executable, "evaluate.py", *common]
+    assert subprocess.run(evaluate, cwd=ROOT).returncode != 0 and not (run / "test_results.json").exists()
+    subprocess.run([sys.executable, "tune_cleanup.py", *common], cwd=ROOT, check=True)
+    tuned = json.loads((run / "cleanup.json").read_text())
+    assert [row["patient"] for row in tuned["patients"]] == split["val"]
+    subprocess.run(evaluate, cwd=ROOT, check=True)
     results = json.loads((run / "test_results.json").read_text())
     assert [row["patient"] for row in results["patients"]] == split["test"]
     assert results["summary"]["dice_WT"]["mean"] > .8
